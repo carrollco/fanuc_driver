@@ -296,6 +296,55 @@ TEST(FanucClientTest, TestGetLimits)
   }
 }
 
+// Limit tables that change from one speed column to the next, so interpolation between columns is visible.
+class RampLimitsStreamMotionConnection : public MockStreamMotionConnection
+{
+public:
+  using MockStreamMotionConnection::MockStreamMotionConnection;
+
+  bool getRobotLimits(const uint32_t axis_number, stream_motion::RobotThresholdPacket& robot_threshold_velocity,
+                      stream_motion::RobotThresholdPacket& robot_threshold_acceleration,
+                      stream_motion::RobotThresholdPacket& robot_threshold_jerk) const override
+  {
+    robot_threshold_velocity.axis_number = axis_number;
+    robot_threshold_acceleration.axis_number = axis_number;
+    robot_threshold_jerk.axis_number = axis_number;
+    for (int i = 0; i < 20; ++i)
+    {
+      // Columns 0 to 19: velocity 100, 110, ..., 290; acceleration and jerk scale the same way.
+      robot_threshold_velocity.no_payload[i] = 100.0f + 10.0f * static_cast<float>(i);
+      robot_threshold_velocity.full_payload[i] = robot_threshold_velocity.no_payload[i];
+      robot_threshold_acceleration.no_payload[i] = 1000.0f + 100.0f * static_cast<float>(i);
+      robot_threshold_acceleration.full_payload[i] = robot_threshold_acceleration.no_payload[i];
+      robot_threshold_jerk.no_payload[i] = 10000.0f + 1000.0f * static_cast<float>(i);
+      robot_threshold_jerk.full_payload[i] = robot_threshold_jerk.no_payload[i];
+    }
+    return true;
+  }
+};
+
+TEST(FanucClientTest, TestGetLimitsInterpolatesBetweenSpeedColumns)
+{
+  std::atomic<bool> stream_connected = false;
+  auto stream_motion_interface = std::make_unique<RampLimitsStreamMotionConnection>(stream_connected);
+  auto rmi_interface = std::make_unique<NiceMockRMIConnection>();
+  fanuc_client::FanucClient fanuc_client("127.0.0.1", 60015, 16001, std::move(stream_motion_interface),
+                                         std::move(rmi_interface), "UTF-8");
+  // (875 * 1.2 - 100) / 1900 * 19 = 9.5, halfway between columns 9 and 10.
+  const double v_peak = 875.0;
+  const double payload = 0.0;
+  std::vector<double> vel_limit;
+  std::vector<double> acc_limit;
+  std::vector<double> jerk_limit;
+  fanuc_client.getLimits(v_peak, payload, vel_limit, acc_limit, jerk_limit);
+  for (int i = 0; i < stream_motion::kMaxAxisNumber; ++i)
+  {
+    EXPECT_NEAR(vel_limit[i], 195.0, 1e-3);
+    EXPECT_NEAR(acc_limit[i], 1950.0, 1e-2);
+    EXPECT_NEAR(jerk_limit[i], 19500.0, 1e-1);
+  }
+}
+
 TEST(RMISington, OnlyOneInstanceCreated)
 {
   // Create the first MockRMIConnection instance and set it as the singleton

@@ -436,7 +436,7 @@ bool FanucClient::getLimits(const double v_peak, const double payload, std::vect
   const double pct = (std::min)((std::max)(num * denom, 0.0) * 19.0, 19.0);
   const int idx_l = (std::max)(static_cast<int>(pct), 0);
   const int idx_u = (std::min)(static_cast<int>(ceil(pct)), 19);
-  const double idx_frac = pct - static_cast<double>(pct);
+  const double idx_frac = pct - static_cast<double>(idx_l);
   Eigen::VectorXd vel_limit_no_load =
       idx_frac * (vel_limits_no_load_.col(idx_u) - vel_limits_no_load_.col(idx_l)) + vel_limits_no_load_.col(idx_l);
   Eigen::VectorXd acc_limit_no_load =
